@@ -1,70 +1,64 @@
-// Worker procesa trabajos de BullMQ. UnrecoverableError marca errores que no deben reintentarse.
+// BullMQ procesa trabajos. UnrecoverableError evita reintentos.
 import { Worker, UnrecoverableError } from 'bullmq';
 
-// Comparte con la API la conexión Redis, el nombre de la cola y los tipos de entrada/salida.
+// Usa la misma cola y conexión que la API.
 import { connection, queueName, Draft, Result } from './shared';
 
-// Usa la URL configurada para FastAPI; si no existe, usa la dirección local por defecto.
+// Usa la URL de FastAPI; si falta, usa la dirección local.
 const endpoint = process.env.DRAFT_URL || 'http://127.0.0.1:8000/draft';
 
-// Se conecta a la misma cola que usa la API.
-// Draft define los datos del trabajo y Result define el resultado del procesamiento.
-// BullMQ toma un trabajo de Redis y se lo pasa al callback como job.
+// Toma trabajos de la cola. Draft es la entrada y Result es la salida.
+// BullMQ le pasa cada trabajo al bloque como job.
 const worker = new Worker<Draft, Result>(queueName, async job => {
-  // Envía los datos del trabajo a FastAPI mediante un POST.
+  // Envía el trabajo a FastAPI.
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    // job.data contiene los datos que la API puso en la cola: topic y tone.
+    // El cuerpo lleva topic y tone.
     body: JSON.stringify(job.data),
-    // Si FastAPI no responde en 30 segundos, cancela esta solicitud HTTP.
+    // Cancela la solicitud si tarda más de 30 segundos.
     signal: AbortSignal.timeout(30000)
   });
 
-  // response.ok es false si el código HTTP está fuera del rango 200–299.
+  // Si FastAPI respondió con un error HTTP...
   if (!response.ok) {
-    // Guarda el código HTTP para incluirlo en el mensaje del error.
+    // Prepara un mensaje con el código de respuesta.
     const error = 'FastAPI HTTP ' + response.status;
 
-    // Los códigos menores a 500 se tratan como no reintentables,
-    // excepto 408 (timeout) y 429 (demasiadas solicitudes).
-    // UnrecoverableError marca el trabajo como fallido sin reintentar.
+    // No reintenta estos errores, salvo 408 y 429.
     if (response.status < 500 && ![408, 429].includes(response.status)) {
       throw new UnrecoverableError(error);
     }
 
-    // Otros errores, incluidos 408, 429 y 5xx, pueden reintentarse según la configuración de BullMQ.
+    // Los errores 408, 429 y 5xx pueden reintentarse.
     throw new Error(error);
   }
 
-  // Lee el cuerpo de la respuesta y lo convierte de JSON a un valor de JavaScript.
-  // 'as Result' informa el tipo a TypeScript, pero no valida la respuesta en tiempo de ejecución.
+  // Lee el JSON que devolvió FastAPI.
+  // 'as Result' es una indicación para TypeScript; no valida los datos.
   const result = await response.json() as Result;
 
-  // Comprueba en tiempo de ejecución que el borrador no esté vacío
-  // y que source tenga uno de los valores esperados.
+  // Comprueba que haya un borrador y que source sea válido.
   if (!result?.draft?.trim() || !['demo', 'ollama'].includes(result.source)) {
     throw new Error('Respuesta inválida');
   }
 
-  // Devuelve el resultado a BullMQ; el trabajo queda completado y el resultado se guarda en Redis.
+  // Devuelve el resultado a BullMQ.
   return { draft: result.draft, source: result.source };
 }, {
   connection,
-  // Este worker puede tener hasta 3 trabajos en curso a la vez.
-  // Las operaciones HTTP esperan de forma asíncrona; esto no crea 3 hilos de JavaScript.
+  // Puede procesar hasta 3 trabajos a la vez mientras espera respuestas HTTP.
   concurrency: 3
 });
 
-// Registra el ID y el mensaje de error cuando falla un trabajo.
+// Muestra el ID y el error si falla un trabajo.
 worker.on('failed', (job, error) => console.error(job?.id, error.message));
 
-// Registra errores emitidos por el worker, separados de los fallos de trabajos individuales.
+// Muestra errores del worker.
 worker.on('error', error => console.error(error.message));
 
-// Ante Ctrl+C (SIGINT) o una señal de parada (SIGTERM), cierra el worker ordenadamente.
-// process.once registra un listener que se ejecuta una sola vez para cada señal.
-// worker.close deja de tomar trabajos nuevos y espera a que terminen los que ya están activos.
+// Ante Ctrl+C o una señal de parada, cierra el worker de forma ordenada.
+// Deja de tomar trabajos y espera a que terminen los que ya están en curso.
 for (const event of ['SIGINT', 'SIGTERM']) {
   process.once(event, () => void worker.close());
 }
