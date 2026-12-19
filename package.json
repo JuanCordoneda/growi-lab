@@ -1,0 +1,27 @@
+{
+  "name": "growi-lab",
+  "version": "1.0.0",
+  "description": "",
+  "main": "dist/api.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/api.js",
+    "worker": "node dist/worker.js",
+    "test": "node --test test.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@nestjs/common": "^11.2.13",
+    "@nestjs/core": "^11.2.13",
+    "@nestjs/platform-express": "^11.2.13",
+    "@types/node": "^22.20.8",
+    "bullmq": "^5.81.6",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "typescript": "^5.9.3"
+  },
+  "private": true
+}

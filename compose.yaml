@@ -1,0 +1,35 @@
+services:
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+  python:
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    environment:
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      OLLAMA_URL: http://host.docker.internal:11434/api/generate
+  api:
+    build: .
+    environment:
+      REDIS_HOST: redis
+      BIND: 0.0.0.0
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      redis:
+        condition: service_healthy
+  worker:
+    build: .
+    command: ["node","dist/worker.js"]
+    environment:
+      REDIS_HOST: redis
+      DRAFT_URL: http://python:8000/draft
+    depends_on:
+      redis:
+        condition: service_healthy
+      python:
+        condition: service_started

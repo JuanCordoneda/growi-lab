@@ -1,0 +1,23 @@
+# Dependencias y archivos generados por TypeScript/Node.js
+node_modules/
+dist/
+coverage/
+*.log
+npm-debug.log*
+
+# Variables de entorno y credenciales locales
+.env
+.env.*
+!.env.example
+
+# Archivos locales del sistema y editores
+.DS_Store
+.vscode/
+.idea/
+
+# Archivos generados por Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
